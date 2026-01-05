@@ -24,6 +24,10 @@ add_project_arguments([
 	'-Wvla',
 	], language: 'c')
 
+if get_option('utmpx-enabled')
+  add_project_arguments('-DUTMPX_ENABLED=1', language: 'c')
+endif
+
 cc = meson.get_compiler('c')
 executable(
 	'autologin',

@@ -16,6 +16,65 @@
 #include <linux/vt.h>
 #include <security/pam_appl.h>
 
+#ifdef UTMPX_ENABLED
+#include <utmpx.h>
+#include <time.h>
+
+#define UT_NAMESIZE     16
+#define UT_LINESIZE     8
+#define UT_HOSTSIZE     16
+
+#define DEV_PREFIX "/dev/"
+#define TTY_PREFIX "/dev/tty"
+
+static int utmp_login(const char *username, pid_t pid) {
+	const char *tty = ttyname(STDIN_FILENO);
+	if (tty == NULL || strncmp(tty, TTY_PREFIX, strlen(TTY_PREFIX)) != 0) {
+		return -1;
+	}
+
+	struct utmpx entry = { 0 };
+	entry.ut_type = USER_PROCESS;
+	entry.ut_pid = pid;
+	snprintf(entry.ut_user, UT_NAMESIZE, "%s", username);
+
+	struct timespec time;
+	clock_gettime(CLOCK_REALTIME, &time);
+	entry.ut_tv.tv_sec = time.tv_sec;
+
+	int ut_id = atoi(tty + strlen(TTY_PREFIX));
+	snprintf(entry.ut_line, UT_LINESIZE, "%s", tty + strlen(DEV_PREFIX));
+	snprintf(entry.ut_id, 4, "%d", ut_id);
+
+	setutxent();
+	pututxline(&entry);
+	endutxent();
+
+	return ut_id;
+}
+
+static void utmp_logout(int ut_id) {
+	struct utmpx entry = { 0 };
+	entry.ut_type = DEAD_PROCESS;
+	snprintf(entry.ut_id, 4, "%d", ut_id);
+	setutxent();
+	pututxline(&entry);
+	endutxent();
+}
+
+#else
+
+static int utmp_login(const char *username, pid_t pid) {
+	(void)username;
+	(void)pid;
+	return -1;
+}
+static void utmp_logout(int ut_id) {
+	(void)ut_id;
+}
+
+#endif
+
 static int check_errno(char *operation, int error) {
 	if (error != -1)
 		return error;
@@ -116,9 +175,12 @@ int main(int argc, char *argv[]) {
 	check_pam(handle, "pam_open_session", pam_open_session(handle, PAM_SILENT));
 	char** env = pam_getenvlist(handle);
 
+	int ut_id = -1;
 	pid_t pid = check_errno("fork", fork());
 	if (pid == 0)
 		child_main(pwd, &argv[2], env);
+
+	ut_id = utmp_login(argv[1], pid);
 
 	int res;
 	while ((res = waitpid(pid, NULL, 0)) <= 0) {
@@ -126,6 +188,10 @@ int main(int argc, char *argv[]) {
 			fprintf(stderr, "waitpid failed: %s (%d)\n", strerror(errno), errno);
 			break;
 		}
+	}
+
+	if (ut_id != -1) {
+		utmp_logout(ut_id);
 	}
 
 	check_pam(handle, "pam_close_session", pam_close_session(handle, PAM_SILENT));
