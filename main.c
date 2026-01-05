@@ -71,6 +71,9 @@ static void child_main(struct passwd *pwd, char **user_cmd, char** env) {
 	check_errno("prctl", prctl(PR_SET_PDEATHSIG, SIGTERM));
 
 	execvpe(user_cmd[0], user_cmd, env);
+
+	perror("execvpe failed");
+	_exit(EXIT_FAILURE);
 }
 
 static char *getenv_or(char *key, char *or) {
