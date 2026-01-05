@@ -104,24 +104,6 @@ static int pam_putenv_tuple(struct pam_handle* handle, char* key, char* value) {
 	return pam_putenv(handle, buf);
 }
 
-static void setup_vt(int vt) {
-	char p[32];
-	snprintf(p, sizeof p, "/dev/tty%d", vt);
-	int fd = check_errno("open tty", open(p, O_RDWR));
-
-	check_errno("dup2", dup2(fd, 0));
-	check_errno("dup2", dup2(fd, 1));
-	check_errno("dup2", dup2(fd, 2));
-
-	struct vt_mode mode = { 0 };
-	mode.mode = VT_AUTO;
-	check_errno("KDSETMODE", ioctl(fd, KDSETMODE, KD_TEXT));
-	check_errno("VT_SETMODE", ioctl(fd, VT_SETMODE, &mode));
-	check_errno("VT_ACTIVATE", ioctl(fd, VT_ACTIVATE, vt));
-	check_errno("VT_WAITACTIVE", ioctl(fd, VT_WAITACTIVE, vt));
-	close(fd);
-}
-
 static void child_main(struct passwd *pwd, char **user_cmd, char** env) {
 	check_errno("initgroups", initgroups(pwd->pw_name, pwd->pw_gid));
 	check_errno("setgid", setgid(pwd->pw_gid));
@@ -153,8 +135,6 @@ int main(int argc, char *argv[]) {
 	check_pam(handle, "pam_start", pam_start("autologin", argv[1], &conv, &handle));
 	check_pam(handle, "pam_acct_mgmt", pam_acct_mgmt(handle, PAM_SILENT));
 	check_pam(handle, "pam_setcred", pam_setcred(handle, PAM_ESTABLISH_CRED));
-
-	setup_vt(1);
 
 	struct passwd* pwd = getpwnam(argv[1]);
 	if (pwd == NULL) {
