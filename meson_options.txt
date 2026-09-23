@@ -1,0 +1,1 @@
+option('utmpx-enabled', type: 'boolean', value: false, description: 'Enable utmpx support')
